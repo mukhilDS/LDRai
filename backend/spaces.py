@@ -109,3 +109,81 @@ def generate(task, context):
     if not content:
         raise HTTPException(503, "No AI response. Try again.")
     return content.strip()
+
+from fastapi import Response
+from typing import Literal
+
+
+def public(row, s):
+    if row.recipient and row.recipient != s.me:
+        return
+    item = dict(id=row.id, kind=row.kind, mine=row.owner == s.me,
+                author=s.names[row.owner], created=row.created.replace(tzinfo=timezone.utc))
+    if row.unlock:
+        item["unlock"] = row.unlock.replace(tzinfo=timezone.utc)
+        if item["unlock"] > now():
+            return item if row.kind == "letter" else None
+    data = dict(row.data)
+    if row.kind in ("quiz", "mission"):
+        answers = data.pop("answers", {})
+        data.update(done=str(s.me) in answers, count=len(answers))
+        if row.kind == "quiz":
+            key = data.pop("key")
+            if len(answers) == 2:
+                data.update(key=key, scores={("You" if who == str(s.me) else "Partner"):
+                    sum(a.casefold() == b.casefold() for a, b in zip(values, key))
+                    for who, values in answers.items()})
+    return dict(**item, data=data, mime=row.mime)
+
+
+@router.get("")
+def history(s: Context):
+    return [item for row in s.rows.order_by(Entry.created.desc())
+            if (item := public(row, s))]
+
+
+@router.get("/media/{entry_id}")
+def media(entry_id: uuid.UUID, s: Context):
+    row = s.rows.filter_by(id=entry_id).first()
+    if not row or not (public(row, s) or {}).get("mime"):
+        raise HTTPException(404, "Media unavailable")
+    return Response(row.media, media_type=row.mime,
+                    headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
+
+
+class Note(Input):
+    approved: bool = False
+
+
+@router.post("/notes/{kind}")
+def note(kind: Literal["mind", "echo", "message"], body: Note, s: Context):
+    require(body.text or (kind == "echo" and body.media))
+    require(kind == "echo" or not body.media, "Only Echo accepts files here.")
+    return s.save(kind, {"text": body.text, "approved": kind == "echo" and body.approved},
+                  recipient=s.me if kind == "mind" else None, **attachment(body.media, True))
+
+
+def memories(s):
+    return [r for r in s.rows.filter(Entry.kind.in_(["echo", "memory"])).order_by(Entry.created.desc())
+            if r.data.get("approved") and r.data["text"]]
+
+
+class Prompt(Input):
+    tone: Literal["gentle", "direct", "playful"] = "gentle"
+
+
+@router.post("/assist/{kind}")
+def assist(kind: Literal["mind", "echo", "translator"], body: Prompt, s: Context):
+    if kind == "echo":
+        context = "\n".join(r.data["text"] for r in memories(s))
+        require(context, "Approve a shared memory for AI first.")
+        return {"draft": generate("Comfort the reader using only these memories. Never impersonate a partner.", context)}
+    require(body.text)
+    task = ("Suggest possible feelings and write a respectful first-person message." if kind == "mind"
+            else "Explain possible feelings, ambiguity, misunderstandings and two possible readings. "
+                 "Suggest empathetic responses and rewrite in a " + body.tone + " tone.")
+    result = generate(task + " Use the input language (including Tamil or Tanglish). "
+                      "Separate analysis from the editable message with |||.", body.text)
+    analysis, mark, draft = result.partition("|||")
+    require(mark and draft.strip(), "Incomplete AI response. Try again.")
+    return {"analysis": analysis.strip(), "draft": draft.strip()}

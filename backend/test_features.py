@@ -1,0 +1,61 @@
+import os
+import secrets
+import unittest
+from unittest.mock import patch
+
+os.environ["DATABASE_URL"] = "sqlite://"
+os.environ["SECRET_KEY"] = secrets.token_hex(32)
+
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.pool import StaticPool
+from sqlalchemy.orm import Session
+from jose import jwt
+from main import app
+from spaces import Base, CoupleMember, User, get_db
+from models import Couple
+
+
+class Features(unittest.TestCase):
+    def setUp(self):
+        engine = create_engine("sqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False})
+        Base.metadata.create_all(engine)
+        self.db = Session(engine)
+        self.addCleanup(self.db.close)
+        app.dependency_overrides[get_db] = lambda: self.db
+        self.addCleanup(app.dependency_overrides.clear)
+        self.clients = []
+        for i in range(4):
+            if not i % 2:
+                pair = Couple(invite_code=str(i))
+                self.db.add(pair)
+            u = User(email=str(i), name=str(i), hashed_password="unused")
+            self.db.add(u)
+            self.db.flush()
+            self.db.add(CoupleMember(user_id=u.id, couple_id=pair.id))
+            token = jwt.encode({"sub": str(u.id)}, os.environ["SECRET_KEY"])
+            self.clients.append(TestClient(app, headers={"Authorization": "Bearer " + token}))
+        self.db.commit()
+        self.a, self.b, self.c, _ = self.clients
+
+    def post(self, route, client=None, **body):
+        res = (client or self.a).post("/spaces/" + route, json=body)
+        self.assertEqual(res.status_code, 200, res.text)
+        return res.json()
+
+    def rows(self, client):
+        return client.get("/spaces").json()
+
+    @patch("spaces.generate", return_value="Perhaps|||Hello")
+    def test_communication(self, ai):
+        self.post("notes/mind", text="private")
+        self.assertEqual([], self.rows(self.b))
+        for kind in ["mind", "translator"]:
+            self.assertEqual(self.post("assist/" + kind, text="Hi")["draft"], "Hello")
+        self.post("notes/message", text="edited")
+        self.post("notes/echo", text="excluded")
+        self.post("notes/echo", text="included", approved=True)
+        self.post("assist/echo", self.b)
+        self.assertEqual(ai.call_args.args[1], "included")
+        self.assertEqual(len(self.rows(self.b)), 3)
+        self.assertEqual(self.rows(self.c), [])
