@@ -187,3 +187,77 @@ def assist(kind: Literal["mind", "echo", "translator"], body: Prompt, s: Context
     analysis, mark, draft = result.partition("|||")
     require(mark and draft.strip(), "Incomplete AI response. Try again.")
     return {"analysis": analysis.strip(), "draft": draft.strip()}
+
+from datetime import date, timedelta
+import re
+import secrets
+
+
+class Event(Note):
+    day: date
+    zone: str = Field(max_length=80, pattern=r"^[\w+./-]+$")
+    location: str = Field(default="", max_length=140)
+    milestone: bool = False
+
+
+@router.post("/events/{kind}")
+def event(kind: Literal["day", "memory"], body: Event, s: Context):
+    require(body.text or body.media)
+    return s.save(kind, body.model_dump(mode="json", exclude={"media"}), **attachment(body.media))
+
+
+class Period(BaseModel):
+    period: str = Field(pattern=r"^[0-9]{4}(-[0-9]{2}){0,2}$")
+
+
+@router.post("/recap")
+def recap(body: Period, s: Context):
+    period = body.period
+    try:
+        date.fromisoformat(period + {4: "-01-01", 7: "-01", 10: ""}[len(period)])
+    except ValueError:
+        raise HTTPException(422, "Invalid date")
+    daily = len(period) == 10
+    rows = [r for r in s.rows.filter_by(kind="day" if daily else "memory")
+            if r.data["approved"] and r.data["day"].startswith(period) and r.data["text"]]
+    require(rows, "No approved captions for this period.")
+    context = "\n".join(f"{r.data['day']} {s.names[r.owner]}: {r.data['text']}" for r in rows)
+    story = generate("Weave these updates into one warm shared story. Stay factual.", context)
+    return s.save("daily" if daily else "recap", dict(text=story, day=period))
+
+
+@router.post("/quiz")
+def quiz(s: Context):
+    candidates = [r for r in memories(s) if r.kind == "memory" and
+                  len(r.data["text"].split()) >= 3 and date(2, 1, 1) < date.fromisoformat(r.data["day"]) < date(9999, 1, 1)]
+    require(candidates, "Approve a dated memory with at least three words for AI.")
+    row = secrets.choice(candidates)
+    caption = row.data["text"]
+    word = generate("Pick one memorable word copied exactly from this caption for a fill-in quiz. "
+                    "Return only that word.", caption)
+    require(word in re.findall(r"\S+", caption) and word.casefold() not in row.data["day"],
+            "No reliable quiz clue found. Try another memory.")
+    day = date.fromisoformat(row.data["day"])
+    options = [str(day + timedelta(days=i)) for i in (-13, 0, 8)]
+    secrets.SystemRandom().shuffle(options)
+    return s.save("quiz", dict(text=caption.replace(word, "____"), options=options,
+                              key=[str(day), word], answers={}),
+                  media=row.media, mime=row.mime)
+
+
+class Submission(BaseModel):
+    values: list[Annotated[str, Field(min_length=1, max_length=6000)]] = Field(default_factory=list, max_length=2)
+
+
+@router.post("/finish/{entry_id}")
+def finish(entry_id: uuid.UUID, body: Submission, s: Context):
+    row = s.rows.filter_by(id=entry_id).with_for_update().first()
+    require(row and row.kind in ("quiz", "mission"), "Activity unavailable.")
+    answers = row.data["answers"]
+    who = str(s.me)
+    require(who not in answers, "Already submitted.")
+    if row.kind == "quiz":
+        require(len(body.values) == 2 and body.values[0] in row.data["options"], "Answer both questions.")
+    row.data = dict(row.data, answers={**answers, who: [x.strip() for x in body.values]})
+    s.db.commit()
+    return {"saved": True}

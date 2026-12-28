@@ -59,3 +59,15 @@ class Features(unittest.TestCase):
         self.assertEqual(ai.call_args.args[1], "included")
         self.assertEqual(len(self.rows(self.b)), 3)
         self.assertEqual(self.rows(self.c), [])
+
+    @patch("spaces.generate", return_value="beach")
+    def test_timeline(self, ai):
+        for kind in ["memory", "day"]:
+            self.post("events/" + kind, day="2025-01-01", text="At the beach", zone="UTC", approved=True)
+        for period in ["2025", "2025-01", "2025-01-01"]:
+            self.post("recap", period=period)
+        route = "finish/" + self.post("quiz")["id"]
+        self.post(route, values=["2025-01-01", "beach"])
+        self.assertNotIn("key", self.rows(self.b)[0]["data"])
+        self.post(route, self.b, values=["2025-01-01", "other"])
+        self.assertEqual(self.rows(self.a)[0]["data"]["scores"], {"You": 2, "Partner": 1})
