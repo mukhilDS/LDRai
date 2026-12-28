@@ -1,6 +1,7 @@
 from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import OperationalError
 from fastapi.middleware.cors import CORSMiddleware
 from database import test_connection
 from auth import router as auth_router
@@ -18,6 +19,8 @@ app.add_middleware(
     allow_origins=[
         "http://localhost:3000",
         "http://localhost:3001",
+        "http://127.0.0.1:3000",
+        "http://127.0.0.1:3001",
         "https://ld-rai.vercel.app",
     ],
     allow_credentials=True,
@@ -46,6 +49,13 @@ def db_test():
 
 
 app.include_router(spaces_router)
+
+@app.exception_handler(OperationalError)
+async def database_unavailable(request, exc):
+    return JSONResponse(
+        status_code=503,
+        content={"detail": "Database unavailable. Please try again later."},
+    )
 
 @app.exception_handler(RequestValidationError)
 async def invalid_request(request, exc):

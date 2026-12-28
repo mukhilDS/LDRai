@@ -12,15 +12,25 @@ export default function Login() {
 
   const handleSubmit = async () => {
     setLoading(true);
-    const res = await api.login(form.email, form.password);
-    if (res.access_token) {
-      localStorage.setItem("token", res.access_token);
+    setError("");
+    try {
+      const res = await api.login(form.email, form.password);
+      if (!res.access_token) {
+        setError(typeof res.detail === "string" ? res.detail : "Login failed.");
+        return;
+      }
       const status = await api.getCoupleStatus(res.access_token);
+      if (status.detail) {
+        setError(typeof status.detail === "string" ? status.detail : "Unable to check pairing.");
+        return;
+      }
+      localStorage.setItem("token", res.access_token);
       router.push(status.has_partner ? "/dashboard" : "/pair");
-    } else {
-      setError(res.detail || "Invalid credentials");
+    } catch {
+      setError("Could not reach the login service. Check your connection and retry.");
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
   };
 
   return (

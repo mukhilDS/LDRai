@@ -12,13 +12,19 @@ export default function Signup() {
 
   const handleSubmit = async () => {
     setLoading(true);
-    const res = await api.signup(form.email, form.password, form.name);
-    if (res.user_id) {
-      router.push("/login");
-    } else {
-      setError(res.detail || "Something went wrong");
+    setError("");
+    try {
+      const res = await api.signup(form.email, form.password, form.name);
+      if (res.user_id) {
+        router.push("/login");
+      } else {
+        setError(typeof res.detail === "string" ? res.detail : "Signup failed.");
+      }
+    } catch {
+      setError("Could not reach the signup service. Check your connection and retry.");
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
   };
   return (
     <main className="min-h-screen bg-gray-950 text-white flex items-center justify-center px-6">

@@ -17,6 +17,22 @@ from models import Couple
 
 
 class Features(unittest.TestCase):
+    def test_auth_outage_is_readable_by_browser(self):
+        from sqlalchemy.exc import OperationalError
+
+        failure = OperationalError(None, None, Exception("private connection details"))
+        with patch.object(self.db, "query", side_effect=failure):
+            for route in ["login", "signup"]:
+                for origin in ["http://localhost:3000", "http://127.0.0.1:3000"]:
+                    response = TestClient(app).post(
+                        "/auth/" + route,
+                        headers={"Origin": origin},
+                        json={"email": "test@example.test", "password": "unused", "name": "Test"},
+                    )
+                    self.assertEqual(response.status_code, 503)
+                    self.assertEqual(response.headers["access-control-allow-origin"], origin)
+                    self.assertNotIn("private connection details", response.text)
+
     def setUp(self):
         engine = create_engine(
             "sqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False}
