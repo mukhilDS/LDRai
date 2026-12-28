@@ -92,3 +92,11 @@ class Features(unittest.TestCase):
             for count, client in enumerate([self.a, self.b], 1):
                 self.post(route, client)
                 self.assertEqual(self.rows(client)[0]["data"]["count"], count)
+
+    @patch("spaces.generate", return_value="A story")
+    def test_story(self, ai):
+        text = self.post("fiction/draft", text="same city")["draft"]
+        self.post("fiction/save", text=text)
+        self.assertFalse(self.rows(self.b))
+        self.post("fiction/save", text=text, share=True)
+        self.assertEqual(len(self.rows(self.b)), 1)

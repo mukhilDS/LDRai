@@ -1,5 +1,6 @@
 "use client";
 import { useState, useEffect } from "react";
+import { Inbox } from "../features/Space";
 import { api } from "@/lib/api";
 import { useRouter } from "next/navigation";
 
@@ -58,6 +59,7 @@ export default function Dashboard() {
           className="text-gray-500 text-sm hover:text-white">Logout</button>
       </div>
 
+      <Inbox />
       {question && (
         <div className="bg-gray-800 rounded-xl p-5 mb-6 border border-pink-900">
           <p className="text-xs text-pink-400 mb-2 font-medium">TODAY'S QUESTION</p>

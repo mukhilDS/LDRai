@@ -310,3 +310,20 @@ def mission(frequency: Literal["daily", "weekly"], s: Context):
         return s.save("mission", dict(text=task, day=str(start), frequency=frequency, answers={}), period=period)
     except IntegrityError:
         raise HTTPException(409, "Mission already created. Refresh.")
+
+class Fiction(Input):
+    share: bool = False
+
+
+@router.post("/fiction/draft")
+def imagine(body: Input, s: Context):
+    require(body.text)
+    context = " and ".join(s.names.values()) + "\n" + body.text
+    return {"draft": generate("Write a fictional illustrated-book style short story for this couple "
+                              "in the requested imaginary scenario. Include a title.", context)}
+
+
+@router.post("/fiction/save")
+def save_story(body: Fiction, s: Context):
+    require(body.text)
+    return s.save("fiction", dict(text=body.text), recipient=None if body.share else s.me)
