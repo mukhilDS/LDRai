@@ -261,3 +261,52 @@ def finish(entry_id: uuid.UUID, body: Submission, s: Context):
     row.data = dict(row.data, answers={**answers, who: [x.strip() for x in body.values]})
     s.db.commit()
     return {"saved": True}
+
+from pydantic import AwareDatetime
+from sqlalchemy.exc import IntegrityError
+
+
+class Schedule(Input):
+    unlock: AwareDatetime
+    myself: bool = False
+
+
+@router.post("/schedule/{kind}")
+def schedule(kind: Literal["surprise", "letter"], body: Schedule, s: Context):
+    require(body.text)
+    require(body.unlock > now(), "Choose a future time.")
+    require(kind == "letter" or not (body.myself or body.media), "Surprises are text for your partner.")
+    return s.save(kind, {"text": body.text}, recipient=s.me if body.myself else s.other,
+                  unlock=body.unlock.astimezone(timezone.utc), **attachment(body.media))
+
+
+@router.post("/preferences")
+def preferences(body: Input, s: Context):
+    require(body.text)
+    return s.save("preferences", {"text": body.text})
+
+
+@router.post("/ideas/{kind}")
+def ideas(kind: Literal["surprise", "letter"], body: Input, s: Context):
+    if kind == "letter":
+        require(body.text)
+        return {"draft": generate("Help write this future letter without inventing details.", body.text)}
+    prefs = s.rows.filter_by(kind="preferences", owner=s.other).order_by(Entry.created.desc()).first()
+    context = ([prefs.data["text"]] if prefs else []) + [r.data["text"] for r in memories(s)]
+    require(context, "Ask your partner to share interests or approve a memory.")
+    return {"draft": generate("Suggest a small romantic activity, message and free digital gift. "
+                              "Use these preferences and memories.", "\n".join(context))}
+
+
+@router.post("/mission/{frequency}")
+def mission(frequency: Literal["daily", "weekly"], s: Context):
+    today = now().date()
+    start = today if frequency == "daily" else today - timedelta(days=today.weekday())
+    period = f"{s.couple}-{frequency}-{start}"
+    require(not s.rows.filter_by(period=period).first(), "This mission is already in your history.")
+    task = generate("Create one achievable free joint long-distance mission. Give each person "
+                    "one clear task. No invented facts.", frequency + " for " + " and ".join(s.names.values()))
+    try:
+        return s.save("mission", dict(text=task, day=str(start), frequency=frequency, answers={}), period=period)
+    except IntegrityError:
+        raise HTTPException(409, "Mission already created. Refresh.")

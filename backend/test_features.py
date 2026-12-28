@@ -71,3 +71,24 @@ class Features(unittest.TestCase):
         self.assertNotIn("key", self.rows(self.b)[0]["data"])
         self.post(route, self.b, values=["2025-01-01", "other"])
         self.assertEqual(self.rows(self.a)[0]["data"]["scores"], {"You": 2, "Partner": 1})
+
+    @patch("spaces.generate", return_value="idea")
+    def test_schedules(self, ai):
+        self.post("preferences", self.b, text="books")
+        self.post("ideas/surprise")
+        self.assertEqual(ai.call_args.args[1], "books")
+        self.post("ideas/letter", text="hello")
+        from datetime import datetime, timezone, timedelta
+        future = datetime.now(timezone.utc) + timedelta(days=1)
+        for kind in ["letter", "surprise"]:
+            self.post("schedule/" + kind, text="hidden", unlock=future.isoformat())
+        self.assertEqual(len(self.rows(self.b)), 2)
+        self.assertNotIn("hidden", str(self.rows(self.b)))
+        self.assertNotIn("hidden", str(self.rows(self.a)))
+        with patch("spaces.now", return_value=future):
+            self.assertEqual(str(self.rows(self.b)).count("hidden"), 2)
+        for freq in ["daily", "weekly"]:
+            route = "finish/" + self.post("mission/" + freq)["id"]
+            for count, client in enumerate([self.a, self.b], 1):
+                self.post(route, client)
+                self.assertEqual(self.rows(client)[0]["data"]["count"], count)
