@@ -4,7 +4,8 @@ from database import get_db
 from models import User, Couple, CoupleMember
 from jose import jwt, JWTError
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
-import random
+import secrets
+from uuid import UUID
 import string
 import os
 
@@ -15,15 +16,15 @@ def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(securit
     try:
         payload = jwt.decode(credentials.credentials, os.getenv("SECRET_KEY"), algorithms=["HS256"])
         user_id = payload.get("sub")
-        user = db.query(User).filter(User.id == user_id).first()
+        user = db.query(User).filter(User.id == UUID(user_id)).first()
         if not user:
             raise HTTPException(status_code=401, detail="User not found")
         return user
-    except JWTError:
+    except (JWTError, ValueError, TypeError, AttributeError):
         raise HTTPException(status_code=401, detail="Invalid token")
 
 def generate_invite_code():
-    return ''.join(random.choices(string.ascii_uppercase + string.digits, k=6))
+    return ''.join(secrets.choice(string.ascii_uppercase + string.digits) for _ in range(6))
 
 @router.post("/create")
 def create_couple(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
@@ -49,7 +50,7 @@ def join_couple(invite_code: str, current_user: User = Depends(get_current_user)
     if existing:
         raise HTTPException(status_code=400, detail="You are already in a couple")
     
-    couple = db.query(Couple).filter(Couple.invite_code == invite_code).first()
+    couple = db.query(Couple).filter(Couple.invite_code == invite_code).with_for_update().first()
     if not couple:
         raise HTTPException(status_code=404, detail="Invite code not found")
     

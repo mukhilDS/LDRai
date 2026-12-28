@@ -39,3 +39,6 @@ def health_check():
 def db_test():
     result = test_connection()
     return {"database": "connected", "result": result[0]}
+
+from spaces import router as spaces_router
+app.include_router(spaces_router)

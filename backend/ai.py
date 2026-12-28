@@ -3,13 +3,13 @@ from sqlalchemy.orm import Session
 from database import get_db
 from models import Checkin, CoupleMember, User
 from couples import get_current_user
-from openai import OpenAI
+from spaces import provider
 from sqlalchemy import desc
 from datetime import datetime, timezone, timedelta
 import os
 
 router = APIRouter()
-client = OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
+
 
 @router.get("/daily-question")
 def get_daily_question(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
@@ -42,7 +42,7 @@ Rules:
 - Keep it under 30 words
 - Do not explain the question, just ask it"""
 
-    response = client.chat.completions.create(
+    response = provider().chat.completions.create(
         model="gpt-4o-mini",
         messages=[{"role": "user", "content": prompt}],
         max_tokens=50,
@@ -106,7 +106,7 @@ def get_weekly_report(current_user: User = Depends(get_current_user), db: Sessio
 
     Keep it under 80 words. Speak directly to the reader, not about a couple abstractly."""
 
-    response = client.chat.completions.create(
+    response = provider().chat.completions.create(
         model="gpt-4o-mini",
         messages=[{"role": "user", "content": prompt}],
         max_tokens=150,
