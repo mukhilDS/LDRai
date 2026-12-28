@@ -1,4 +1,6 @@
 from fastapi import FastAPI
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from database import test_connection
 from auth import router as auth_router
@@ -6,6 +8,8 @@ from couples import router as couples_router
 from checkins import router as checkins_router
 from ai import router as ai_router
 from dashboard import router as dashboard_router
+
+from spaces import router as spaces_router
 
 app = FastAPI()
 
@@ -40,5 +44,10 @@ def db_test():
     result = test_connection()
     return {"database": "connected", "result": result[0]}
 
-from spaces import router as spaces_router
+
 app.include_router(spaces_router)
+
+@app.exception_handler(RequestValidationError)
+async def invalid_request(request, exc):
+    # Exclude rejected private text and base64 attachments from error bodies.
+    return JSONResponse(status_code=422, content={"detail": [{"msg": e["msg"]} for e in exc.errors()]})

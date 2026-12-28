@@ -6,49 +6,25 @@ import { useRouter } from "next/navigation";
 
 export default function Dashboard() {
   const router = useRouter();
-  const [token, setToken] = useState("");
-  const [feed, setFeed] = useState<any>(null);
+  const [feed, setFeed] = useState<{partner_name:string; checkins:{date:string;mood:number;stress:number;miss_you:number}[]} | null>(null);
   const [question, setQuestion] = useState("");
   const [checkin, setCheckin] = useState({ mood: 3, stress: 3, miss_you: 3 });
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(false);
-  const [inviteCode, setInviteCode] = useState("");
-  const [joinCode, setJoinCode] = useState("");
-
   useEffect(() => {
-    const t = localStorage.getItem("token");
-    if (!t) { router.push("/login"); return; }
-    setToken(t);
-    loadFeed(t);
-    loadQuestion(t);
-  }, []);
-
-  const loadFeed = async (t: string) => {
-    const res = await api.getFeed(t);
-    if (!res.detail) setFeed(res);
-  };
-
-  const loadQuestion = async (t: string) => {
-    const res = await api.getDailyQuestion(t);
-    if (res.question) setQuestion(res.question);
-  };
+    const token = localStorage.getItem("token");
+    if (!token) { router.push("/login"); return; }
+    api.getFeed(token).then(res => { if (!res.detail) setFeed(res); });
+    api.getDailyQuestion(token).then(res => { if (res.question) setQuestion(res.question); });
+  }, [router]);
 
   const handleCheckin = async () => {
+    const token = localStorage.getItem("token");
+    if (!token) { router.push("/login"); return; }
     setLoading(true);
     const res = await api.checkin(token, checkin.mood, checkin.stress, checkin.miss_you);
     setMessage(res.message || res.detail || "Done");
     setLoading(false);
-  };
-
-  const handleCreateCouple = async () => {
-    const res = await api.createCouple(token);
-    if (res.invite_code) setMessage(`Your invite code: ${res.invite_code}`);
-    else setMessage(res.detail);
-  };
-
-  const handleJoinCouple = async () => {
-    const res = await api.joinCouple(token, joinCode);
-    setMessage(res.message || res.detail);
   };
 
   return (
@@ -62,7 +38,7 @@ export default function Dashboard() {
       <Inbox />
       {question && (
         <div className="bg-gray-800 rounded-xl p-5 mb-6 border border-pink-900">
-          <p className="text-xs text-pink-400 mb-2 font-medium">TODAY'S QUESTION</p>
+          <p className="text-xs text-pink-400 mb-2 font-medium">TODAY&apos;S QUESTION</p>
           <p className="text-gray-200">{question}</p>
         </div>
       )}
@@ -89,8 +65,8 @@ export default function Dashboard() {
 
       {feed && feed.checkins?.length > 0 && (
         <div className="bg-gray-900 rounded-xl p-5 mb-6">
-          <h2 className="font-semibold mb-3">{feed.partner_name}'s Recent Check-ins</h2>
-          {feed.checkins.slice(0, 3).map((c: any, i: number) => (
+          <h2 className="font-semibold mb-3">{feed.partner_name}&apos;s Recent Check-ins</h2>
+          {feed.checkins.slice(0, 3).map((c, i) => (
             <div key={i} className="flex justify-between text-sm py-2 border-b border-gray-800 last:border-0">
               <span className="text-gray-500">{c.date}</span>
               <span>Mood {c.mood} · Stress {c.stress} · Miss {c.miss_you}</span>

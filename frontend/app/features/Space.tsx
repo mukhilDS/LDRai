@@ -56,6 +56,7 @@ type Item = {
   id: string;
   kind: string;
   mine: boolean;
+  private?: boolean;
   author: string;
   created: string;
   unlock?: string;
@@ -209,6 +210,14 @@ async function upload(file: File | null) {
     reader.readAsDataURL(file);
   });
 }
+function safeZone(zone?: string) {
+  try {
+    new Intl.DateTimeFormat(undefined, { timeZone: zone });
+    return zone;
+  } catch {
+    return "UTC";
+  }
+}
 function today() {
   const date = new Date();
   return new Date(date.getTime() - date.getTimezoneOffset() * 60000)
@@ -283,7 +292,15 @@ export default function Space({ kind: k }: { kind: Feature }) {
       if (path === "/fiction/draft")
         body = { text: value("scenario") + " " + text };
       if (path === "/fiction/save") body = { text, share: data.has("share") };
-      if (path === "/recap") body = { period };
+      if (path === "/recap") {
+        if (
+          k === "day" ? period.length !== 10 : ![4, 7].includes(period.length)
+        )
+          throw Error(
+            k === "day" ? "Select a day first." : "Enter YYYY or YYYY-MM.",
+          );
+        body = { period };
+      }
       if (path.startsWith("/finish/")) body = { values: data.getAll("answer") };
       const result = await request(path, body);
       if (result.draft) {
@@ -291,7 +308,11 @@ export default function Space({ kind: k }: { kind: Feature }) {
         setDraft(result.draft);
         setStatus("AI response ready. Nothing sent.");
       } else {
-        if (path === "/notes/message" || path === "/fiction/save") {
+        if (
+          path === "/notes/message" ||
+          path === "/fiction/save" ||
+          path.startsWith("/schedule/")
+        ) {
           setDraft("");
           setAnalysis("");
         }
@@ -340,14 +361,18 @@ export default function Space({ kind: k }: { kind: Feature }) {
           {r.kind === "mind"
             ? "Private"
             : r.kind === "fiction"
-              ? "AI fiction"
+              ? r.private
+                ? "Private AI fiction"
+                : "Shared AI fiction"
               : r.kind === "daily" || r.kind === "recap"
                 ? "AI story"
                 : r.kind}{" "}
           · {d?.frequency} {d?.day} {d?.milestone && "★"} {d?.location}
         </small>
         <small>
-          {new Date(r.created).toLocaleString(undefined, { timeZone: d?.zone })}{" "}
+          {new Date(r.created).toLocaleString(undefined, {
+            timeZone: safeZone(d?.zone),
+          })}{" "}
           {d?.zone}
         </small>
         {!d && r.unlock && <Countdown until={r.unlock} />}
@@ -386,7 +411,7 @@ export default function Space({ kind: k }: { kind: Feature }) {
             You {d.scores.You}/2 · Partner {d.scores.Partner}/2
           </p>
         )}
-        {r.kind === "fiction" && r.mine && (
+        {r.kind === "fiction" && r.private && (
           <form onSubmit={submit}>
             <input type="hidden" name="text" value={d?.text} />
             <input type="hidden" name="share" value="yes" />

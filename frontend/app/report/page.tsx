@@ -5,8 +5,8 @@ import { useRouter } from "next/navigation";
 
 export default function Report() {
   const router = useRouter();
-  const [report, setReport] = useState<any>(null);
-  const [dashboard, setDashboard] = useState<any>(null);
+  const [report, setReport] = useState<{week_summary:string} | null>(null);
+  const [dashboard, setDashboard] = useState<{insight:string; summary:Record<string,string | number>} | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -17,7 +17,7 @@ export default function Report() {
       if (!d.detail) setDashboard(d);
       setLoading(false);
     });
-  }, []);
+  }, [router]);
 
   if (loading) return (
     <main className="min-h-screen bg-gray-950 text-white flex items-center justify-center">
@@ -41,7 +41,7 @@ export default function Report() {
       {dashboard && (
         <>
           <div className="bg-gray-900 rounded-xl p-5 mb-6">
-            <h2 className="font-semibold mb-4">This Week's Stats</h2>
+            <h2 className="font-semibold mb-4">This Week&apos;s Stats</h2>
             <p className="text-gray-400 text-sm mb-4">{dashboard.insight}</p>
             <div className="grid grid-cols-2 gap-3">
               {[
@@ -66,7 +66,7 @@ export default function Report() {
               </div>
               <div>
                 <p className="text-3xl font-bold text-pink-400">{dashboard.summary.partner_total_checkins}</p>
-                <p className="text-xs text-gray-400 mt-1">Partner's check-ins</p>
+                <p className="text-xs text-gray-400 mt-1">Partner&apos;s check-ins</p>
               </div>
             </div>
           </div>

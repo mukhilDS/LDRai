@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 
 export default function Pair() {
   const router = useRouter();
-  const [token, setToken] = useState("");
+
   const [inviteCode, setInviteCode] = useState("");
   const [joinCode, setJoinCode] = useState("");
   const [message, setMessage] = useState("");
@@ -14,20 +14,15 @@ export default function Pair() {
   useEffect(() => {
     const t = localStorage.getItem("token");
     if (!t) { router.push("/login"); return; }
-    setToken(t);
-    checkStatus(t);
-  }, []);
-
-  const checkStatus = async (t: string) => {
-    const res = await api.getCoupleStatus(t);
-    if (res.has_partner) {
-      router.push("/dashboard");
-    } else if (res.has_couple) {
-      setInviteCode(res.invite_code);
-    }
-  };
+    api.getCoupleStatus(t).then(res => {
+      if (res.has_partner) router.push("/dashboard");
+      else if (res.has_couple) setInviteCode(res.invite_code);
+    });
+  }, [router]);
 
   const handleCreate = async () => {
+    const token = localStorage.getItem("token");
+    if (!token) { router.push("/login"); return; }
     setLoading(true);
     const res = await api.createCouple(token);
     if (res.invite_code) setInviteCode(res.invite_code);
@@ -36,6 +31,8 @@ export default function Pair() {
   };
 
   const handleJoin = async () => {
+    const token = localStorage.getItem("token");
+    if (!token) { router.push("/login"); return; }
     setLoading(true);
     const res = await api.joinCouple(token, joinCode);
     if (res.message === "Joined couple") {

@@ -18,7 +18,9 @@ from models import Couple
 
 class Features(unittest.TestCase):
     def setUp(self):
-        engine = create_engine("sqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False})
+        engine = create_engine(
+            "sqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False}
+        )
         Base.metadata.create_all(engine)
         self.db = Session(engine)
         self.addCleanup(self.db.close)
@@ -34,7 +36,9 @@ class Features(unittest.TestCase):
             self.db.flush()
             self.db.add(CoupleMember(user_id=u.id, couple_id=pair.id))
             token = jwt.encode({"sub": str(u.id)}, os.environ["SECRET_KEY"])
-            self.clients.append(TestClient(app, headers={"Authorization": "Bearer " + token}))
+            self.clients.append(
+                TestClient(app, headers={"Authorization": "Bearer " + token})
+            )
         self.db.commit()
         self.a, self.b, self.c, _ = self.clients
 
@@ -63,14 +67,29 @@ class Features(unittest.TestCase):
     @patch("spaces.generate", return_value="beach")
     def test_timeline(self, ai):
         for kind in ["memory", "day"]:
-            self.post("events/" + kind, day="2025-01-01", text="At the beach", zone="UTC", approved=True)
+            self.post(
+                "events/" + kind,
+                day="2025-01-01",
+                text="At the beach",
+                zone="UTC",
+                approved=True,
+            )
         for period in ["2025", "2025-01", "2025-01-01"]:
             self.post("recap", period=period)
         route = "finish/" + self.post("quiz")["id"]
         self.post(route, values=["2025-01-01", "beach"])
         self.assertNotIn("key", self.rows(self.b)[0]["data"])
+        for client in [self.a, self.c]:
+            self.assertEqual(
+                client.post(
+                    "/spaces/" + route, json={"values": ["2025-01-01", "beach"]}
+                ).status_code,
+                422,
+            )
         self.post(route, self.b, values=["2025-01-01", "other"])
-        self.assertEqual(self.rows(self.a)[0]["data"]["scores"], {"You": 2, "Partner": 1})
+        self.assertEqual(
+            self.rows(self.a)[0]["data"]["scores"], {"You": 2, "Partner": 1}
+        )
 
     @patch("spaces.generate", return_value="idea")
     def test_schedules(self, ai):
@@ -79,6 +98,7 @@ class Features(unittest.TestCase):
         self.assertEqual(ai.call_args.args[1], "books")
         self.post("ideas/letter", text="hello")
         from datetime import datetime, timezone, timedelta
+
         future = datetime.now(timezone.utc) + timedelta(days=1)
         for kind in ["letter", "surprise"]:
             self.post("schedule/" + kind, text="hidden", unlock=future.isoformat())
@@ -100,3 +120,43 @@ class Features(unittest.TestCase):
         self.assertFalse(self.rows(self.b))
         self.post("fiction/save", text=text, share=True)
         self.assertEqual(len(self.rows(self.b)), 1)
+
+    def test_media_release(self):
+        from datetime import datetime, timezone, timedelta
+
+        future = datetime.now(timezone.utc) + timedelta(days=1)
+        image = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aL5kAAAAASUVORK5CYII="
+        result = self.post(
+            "schedule/letter", text="letter", media=image, unlock=future.isoformat()
+        )
+        url = "/spaces/media/" + result["id"]
+        for client in self.clients:
+            self.assertEqual(client.get(url).status_code, 404)
+        with patch("spaces.now", return_value=future):
+            for client in self.clients:
+                self.assertEqual(
+                    client.get(url).status_code, 200 if client is self.b else 404
+                )
+        self.assertEqual(
+            self.a.post("/spaces/notes/echo", json={"media": "bad"}).status_code, 422
+        )
+        self.assertEqual(
+            self.a.post(
+                "/spaces/schedule/letter",
+                json={"text": "test", "unlock": "2001-01-01T00:00:00Z"},
+            ).status_code,
+            422,
+        )
+        self.assertIn(TestClient(app).get("/spaces").status_code, (401, 403))
+
+    @patch("spaces.generate", return_value="imaginary")
+    def test_unsupported_clue(self, ai):
+        self.post(
+            "events/memory",
+            day="2025-01-01",
+            text="At the beach",
+            zone="UTC",
+            approved=True,
+        )
+        self.assertEqual(self.a.post("/spaces/quiz").status_code, 422)
+        self.assertEqual(len(self.rows(self.a)), 1)

@@ -28,6 +28,7 @@ def generate_invite_code():
 
 @router.post("/create")
 def create_couple(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    db.query(User).filter_by(id=current_user.id).with_for_update().one()
     existing = db.query(CoupleMember).filter(CoupleMember.user_id == current_user.id).first()
     if existing:
         raise HTTPException(status_code=400, detail="You are already in a couple")
@@ -35,8 +36,7 @@ def create_couple(current_user: User = Depends(get_current_user), db: Session = 
     invite_code = generate_invite_code()
     couple = Couple(invite_code=invite_code)
     db.add(couple)
-    db.commit()
-    db.refresh(couple)
+    db.flush()
     
     member = CoupleMember(couple_id=couple.id, user_id=current_user.id)
     db.add(member)
@@ -46,6 +46,7 @@ def create_couple(current_user: User = Depends(get_current_user), db: Session = 
 
 @router.post("/join/{invite_code}")
 def join_couple(invite_code: str, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    db.query(User).filter_by(id=current_user.id).with_for_update().one()
     existing = db.query(CoupleMember).filter(CoupleMember.user_id == current_user.id).first()
     if existing:
         raise HTTPException(status_code=400, detail="You are already in a couple")
